@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FIGMA: Towards Fine-Grained Music Retrieval</title>
+  <meta name="description" content="FIGMA — multi-view contrastive learning for fine-grained text-to-music retrieval, with the FGMCaps dataset." />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header class="site-header">
+    <a class="brand" href="#">FIGMA</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#motivation">Motivation</a>
+      <a href="#method">Method</a>
+      <a href="#dataset">Dataset</a>
+      <a href="#results">Results</a>
+      <a href="#conclusion">Conclusion</a>
+      <a class="nav-cta" href="https://nishitanand.github.io/figma-website">Paper PDF</a>
+    </nav>
+  </header>
+
+  <!-- Hero -->
+  <div class="hero">
+    <p class="hero-kicker">Fine-Grained Music Retrieval</p>
+    <h1>FIGMA: Towards Fine-Grained Music Retrieval</h1>
+
+    <div class="hero-meta">
+      <span class="venue-badge">ACL 2026</span>
+      <p class="authors">
+        Nishit Anand, Ashish Seth, Sreyan Ghosh, Dinesh Manocha<sup>*</sup>, Ramani Duraiswami<sup>*</sup>
+      </p>
+      <p class="affil">University of Maryland, College Park &nbsp;·&nbsp; <sup>*</sup>Equal advising &nbsp;·&nbsp; <a href="mailto:nishit@umd.edu">nishit@umd.edu</a></p>
+    </div>
+
+    <div class="hero-body">
+      <div>
+        <p class="hero-desc">Current music retrieval systems fail on detailed queries. A composer searching for "a track in F major at 110 BPM with a 4/4 beat and Am–F–C–G chords" gets irrelevant results—even from models trained on richly annotated captions. FIGMA fixes this by aligning audio frames to caption tokens, not just global embeddings.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://nishitanand.github.io/figma-website">Read the paper</a>
+          <a class="btn btn-ghost" href="mailto:nishit@umd.edu">Contact authors</a>
+        </div>
+      </div>
+      <div class="key-results">
+        <h4>Key results</h4>
+        <div class="key-result-item">
+          <span class="num">73.3%</span>
+          <span class="desc">relative improvement on out-of-domain FMACaps-Eval</span>
+        </div>
+        <div class="key-result-item">
+          <span class="num">21.4%</span>
+          <span class="desc">relative gain on MusicBench R@1</span>
+        </div>
+        <div class="key-result-item">
+          <span class="num">~22M</span>
+          <span class="desc">trainable parameters (frozen backbone encoders)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="section-rule" />
+
+  <main>
+
+    <!-- MOTIVATION -->
+    <section id="motivation">
+      <p class="overline">The Problem</p>
+      <div class="section-intro">
+        <h2>Why existing models fail on detailed queries</h2>
+        <div class="prose">
+          <p>Despite being trained on long, richly detailed captions, CLAP-based models effectively use only the first 40–50 tokens. Everything after—the musical substance—is ignored.</p>
+          <p>The cause is architectural. Standard models compress audio into a single mean-pooled vector and text into a single <code>[CLS]</code> token before computing similarity. This collapses both modalities, discarding temporal audio structure and token-level text distinctions. Long captions behave like bags of words.</p>
+          <p>We confirmed this empirically: truncating MusicBench captions to their first 50 tokens produces nearly identical retrieval scores as using the full caption. Further, fine-tuning LAION-CLAP on FGMCaps training data—which has detailed music-theoretic annotations—yields only marginal gains, showing the bottleneck is in the objective, not the data.</p>
+        </div>
+      </div>
+
+      <figure class="figure">
+        <div class="figure-img">
+          <img src="assets/fig-hero.png" alt="CLAP fails on fine-grained captions; FIGMA succeeds." loading="lazy" />
+        </div>
+        <figcaption><strong>Coarse vs. fine-grained retrieval.</strong> CLAP-style models retrieve correctly when queries describe general mood or genre, but fail when queries specify tempo, key, or chord structure. FIGMA handles both.</figcaption>
+      </figure>
+
+      <figure class="figure wide">
+        <div class="figure-img">
+          <img src="assets/fig-token-length.png" alt="Retrieval performance plateaus at ~50 tokens." loading="lazy" />
+        </div>
+        <figcaption><strong>Token saturation.</strong> Recall@1/5/10 on MusicBench as caption length grows (MuQMuLaN). All metrics plateau around 50 tokens—additional musical detail is ignored by existing models.</figcaption>
+      </figure>
+    </section>
+
+    <hr class="section-rule" />
+
+    <!-- METHOD -->
+    <section id="method">
+      <p class="overline">Our Approach</p>
+      <h2>Multi-view contrastive alignment</h2>
+
+      <div class="section-intro" style="margin-bottom:1.5rem">
+        <div><!-- spacer --></div>
+        <div class="prose">
+          <p><strong>Architecture.</strong> We freeze both encoders—MuQ (audio, pretrained self-supervised on music) and Microsoft Multilingual E5 Large (text)—and train only lightweight projection heads (~22M parameters). Each projector is two Transformer encoder layers + a linear map into a shared 512-d space, applied separately to both global pooled and full-sequence features.</p>
+          <p><strong>Frame-level loss.</strong> For each audio frame, we find the maximally similar caption token, average these per-frame scores, and apply InfoNCE. Paired clips are positives; all others in the batch are negatives. This encourages grounding of tempo in rhythm tokens, key in harmony tokens, and so on.</p>
+          <p><strong>Multi-view loss.</strong> Global and frame-level objectives are weighted by α = 0.6:</p>
+          <p class="math-block">\[\mathcal{L}_{\mathrm{Multi\text{-}View}} = \alpha\,\mathcal{L}_{\mathrm{global}} + (1-\alpha)\,\mathcal{L}_{\mathrm{frame}}\]</p>
+          <p><strong>Training.</strong> 15 epochs, batch size 256, Adam at 1×10⁻⁴, temperature τ = 0.07, early stopping on validation Recall@1.</p>
+        </div>
+      </div>
+
+      <figure class="figure wide">
+        <div class="figure-img">
+          <img src="assets/fig-architecture.png" alt="FIGMA architecture diagram." loading="lazy" />
+        </div>
+        <figcaption><strong>FIGMA architecture.</strong> Frozen MuQ and E5 encoders produce frame-level and token-level features. Projection heads map both to a shared space for joint global + frame-level contrastive training. Only the ~22M projector parameters are updated.</figcaption>
+      </figure>
+    </section>
+
+    <hr class="section-rule" />
+
+    <!-- DATASET -->
+    <section id="dataset">
+      <p class="overline">Dataset</p>
+      <div class="section-intro">
+        <h2>FGMCaps — 380K annotated music–caption pairs</h2>
+        <div class="prose">
+          <p>The first large-scale dataset combining music-theoretic annotations—chord, tempo, key, beat—with natural language captions at scale.</p>
+          <p>Audio is drawn from four public sources (MTG-Jamendo, Music4All, JamendoMaxCaps, MusicBench). Musical attributes are extracted automatically: BeatNet for tempo and beat count, Omnizart for chord progressions, Essentia's KeyExtractor for key and mode. Captions are generated by Qwen3-Next-80B-A3B-Instruct from structured attribute prompts with randomized attribute order to avoid position bias. Stratified splitting ensures no data leakage between train / validation / test.</p>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat"><div class="stat-value">380K+</div><div class="stat-label">Training pairs</div></div>
+        <div class="stat"><div class="stat-value">10K</div><div class="stat-label">Test set</div></div>
+        <div class="stat"><div class="stat-value">6</div><div class="stat-label">Attributes per clip</div></div>
+      </div>
+
+      <figure class="figure wide">
+        <div class="figure-img">
+          <img src="assets/fig-dataset-pipeline.png" alt="FGMCaps construction pipeline." loading="lazy" />
+        </div>
+        <figcaption><strong>Construction pipeline.</strong> Audio from four sources → parallel attribute extraction (BeatNet, Omnizart, Essentia) → caption generation with Qwen3 → quality control. Failed extractions (&lt;0.5%) and low-confidence key predictions are discarded.</figcaption>
+      </figure>
+
+      <div class="table-wrap" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th>Dataset</th>
+              <th># Train / Test</th>
+              <th>Chord</th>
+              <th>Tempo</th>
+              <th>Beat</th>
+              <th>Key</th>
+              <th>Captions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>JamendoMaxCaps</td><td>189,515 / 0</td><td class="cross">✗</td><td class="cross">✗</td><td class="cross">✗</td><td class="cross">✗</td><td class="cross">✗</td></tr>
+            <tr><td>Music4All</td><td>108,042 / 0</td><td class="cross">✗</td><td class="check">✓</td><td class="cross">✗</td><td class="check">✓</td><td class="cross">✗</td></tr>
+            <tr><td>MusicCaps</td><td>5,521 / 0</td><td class="cross">✗</td><td class="cross">✗</td><td class="cross">✗</td><td class="cross">✗</td><td class="check">✓</td></tr>
+            <tr><td>MusicBench</td><td>52,768 / 400</td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td></tr>
+            <tr><td><strong>FGMCaps (ours)</strong></td><td><strong>380,878 / 10,000</strong></td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="caption-text">FGMCaps is the only dataset at this scale combining all four music-theoretic attributes with natural-language captions.</p>
+    </section>
+
+    <hr class="section-rule" />
+
+    <!-- RESULTS -->
+    <section id="results">
+      <p class="overline">Experiments &amp; Results</p>
+      <div class="section-intro">
+        <h2>State-of-the-art across all benchmarks</h2>
+        <div class="prose">
+          <p>FIGMA is evaluated against 10+ baselines including all LAION-CLAP variants, MS-CLAP, MuQ-MuLaN, M2D-CLAP, and CLAMP 3. On <strong>MusicBench</strong>, FIGMA reaches 34.52% T2A R@1—a 21.4% relative gain over the previous best (CLAMP 3). The gains are larger on the harder, out-of-domain <strong>FMACaps-Eval</strong> benchmark (1,000 pairs from Free Music Archive), where FIGMA achieves a <strong>73.3% relative improvement</strong>. On the in-distribution <strong>FGMCaps test set</strong>, FIGMA reaches 26.15% T2A R@1 while the best baseline manages only 2.22%.</p>
+        </div>
+      </div>
+
+      <h3>MusicBench</h3>
+      <div class="table-wrap" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th rowspan="2">Model</th>
+              <th colspan="4">Text-to-Audio</th>
+              <th colspan="4">Audio-to-Text</th>
+            </tr>
+            <tr>
+              <th class="num">R@1</th><th class="num">R@5</th><th class="num">R@10</th><th class="num">R@20</th>
+              <th class="num">R@1</th><th class="num">R@5</th><th class="num">R@10</th><th class="num">R@20</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>LAION-CLAP (Music)</td><td class="num">25.38</td><td class="num">55.84</td><td class="num">68.53</td><td class="num">79.70</td><td class="num">25.38</td><td class="num">61.93</td><td class="num">76.14</td><td class="num best">89.34</td></tr>
+            <tr><td>MuQ-MuLaN</td><td class="num">20.81</td><td class="num">47.71</td><td class="num">62.94</td><td class="num">74.62</td><td class="num">17.76</td><td class="num">43.65</td><td class="num">57.86</td><td class="num">78.68</td></tr>
+            <tr><td>M2D-CLAP</td><td class="num">25.38</td><td class="num">55.33</td><td class="num">70.05</td><td class="num">78.17</td><td class="num second">36.55</td><td class="num second">63.96</td><td class="num">75.63</td><td class="num">84.77</td></tr>
+            <tr><td>CLAMP 3</td><td class="num second">28.43</td><td class="num second">57.87</td><td class="num second">74.62</td><td class="num second">89.85</td><td class="num">5.08</td><td class="num">24.37</td><td class="num">34.01</td><td class="num">52.28</td></tr>
+            <tr><td><strong>FIGMA</strong></td><td class="num best">34.52</td><td class="num best">65.99</td><td class="num best">81.73</td><td class="num best">91.37</td><td class="num best">39.09</td><td class="num best">68.02</td><td class="num best">80.71</td><td class="num second">88.83</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>FMACaps-Eval (out-of-domain)</h3>
+      <div class="table-wrap" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th rowspan="2">Model</th>
+              <th colspan="4">Text-to-Audio</th>
+              <th colspan="4">Audio-to-Text</th>
+            </tr>
+            <tr>
+              <th class="num">R@1</th><th class="num">R@5</th><th class="num">R@10</th><th class="num">R@20</th>
+              <th class="num">R@1</th><th class="num">R@5</th><th class="num">R@10</th><th class="num">R@20</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>LAION-CLAP (Music)</td><td class="num">2.60</td><td class="num">9.40</td><td class="num">14.80</td><td class="num">21.60</td><td class="num">3.00</td><td class="num">11.60</td><td class="num">18.50</td><td class="num">28.10</td></tr>
+            <tr><td>MuQ-MuLaN</td><td class="num">4.10</td><td class="num">12.40</td><td class="num">17.80</td><td class="num">27.50</td><td class="num">3.90</td><td class="num">11.70</td><td class="num">19.10</td><td class="num">28.10</td></tr>
+            <tr><td>M2D-CLAP</td><td class="num">1.90</td><td class="num">6.70</td><td class="num">11.40</td><td class="num">17.80</td><td class="num">3.30</td><td class="num">11.90</td><td class="num">19.70</td><td class="num">30.80</td></tr>
+            <tr><td>CLAMP 3</td><td class="num second">7.50</td><td class="num second">20.70</td><td class="num second">30.80</td><td class="num second">43.10</td><td class="num">1.10</td><td class="num">4.10</td><td class="num">6.40</td><td class="num">11.70</td></tr>
+            <tr><td><strong>FIGMA</strong></td><td class="num best">13.00</td><td class="num best">28.00</td><td class="num best">37.60</td><td class="num best">48.60</td><td class="num best">13.20</td><td class="num best">33.30</td><td class="num best">42.90</td><td class="num best">53.40</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="caption-text">Best in bold (red); second-best underlined. Full 11-model comparison including all LAION-CLAP and MS-CLAP variants in the paper.</p>
+
+      <h3>Robustness to attribute perturbations</h3>
+      <div class="results-side">
+        <div class="prose">
+          <p>To verify FIGMA genuinely encodes fine-grained attributes—not just surface-level patterns—we construct hard-negative queries from 3K test clips by altering one attribute at a time: key, BPM, tempo marking, beat count, or chord sequence. FIGMA maintains 34–43% A2T R@1 under targeted perturbations, confirming representations are grounded in specific musical properties rather than holistic semantics.</p>
+        </div>
+        <figure class="figure" style="margin-top:0">
+          <div class="figure-img">
+            <img src="assets/fig-ablation.png" alt="Ablation on negative set size." loading="lazy" />
+          </div>
+          <figcaption>Effect of negative set size on FMACaps-Eval T2A recall. Larger negative pools consistently improve fine-grained discrimination.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <hr class="section-rule" />
+
+    <!-- CONCLUSION -->
+    <section id="conclusion">
+      <p class="overline">Takeaway</p>
+      <div class="section-intro">
+        <h2>A new paradigm for music retrieval</h2>
+        <div class="prose">
+          <p>Fine-grained music retrieval requires aligning specific audio moments to specific text tokens—not just global embeddings. FIGMA demonstrates that a frame-level, token-wise contrastive objective atop frozen encoders is sufficient to unlock the musical information already present in rich captions. Paired with FGMCaps—the first dataset systematically combining chord, tempo, beat, and key annotations at scale—FIGMA sets a new state of the art across in-domain and out-of-domain benchmarks while remaining compute-efficient (~22M trainable parameters). We hope both the model and dataset serve as a foundation for future work on fine-grained audio understanding and precision music search.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <span class="footer-brand">FIGMA</span>
+        &nbsp;·&nbsp; ACL 2026 &nbsp;·&nbsp; University of Maryland, College Park
+      </div>
+      <div>
+        Full paper and appendix: <a href="https://nishitanand.github.io/figma-website">PDF</a> &nbsp;·&nbsp; <a href="mailto:nishit@umd.edu">nishit@umd.edu</a>
+      </div>
+    </div>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      if (window.renderMathInElement) {
+        renderMathInElement(document.body, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "\\[", right: "\\]", display: true },
+            { left: "$", right: "$", display: false },
+            { left: "\\(", right: "\\)", display: false },
+          ],
+          throwOnError: false,
+        });
+      }
+    });
+  </script>
+  <script src="main.js" defer></script>
+</body>
+</html>
